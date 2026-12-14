@@ -7,7 +7,7 @@ use warnings;
 
 use File::Spec::Unix;
 
-our $VERSION = '0.000_240';
+our $VERSION = '0.000_241';
 
 our $BASE ||= 'mock/Perl';
 

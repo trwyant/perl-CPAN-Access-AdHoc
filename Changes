@@ -1,3 +1,9 @@
+0.000_241	2026-12-14	T. R. Wyant
+    Harden against flaky distributions.
+    Add attributes/options quiet, undef_if_checksum_error.
+
+    Update LICENSE-GPL to current Gnu GPL 1
+
 0.000_240	2026-11-24	T. R. Wyant
     Get release status from kit meta data.
 

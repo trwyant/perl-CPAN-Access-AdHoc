@@ -9,7 +9,7 @@ use Carp ();
 use Cwd ();
 use Storable ();
 
-our $VERSION = '0.000_240';
+our $VERSION = '0.000_241';
 
 our $CONFIG ||= {
     hosts	=> [

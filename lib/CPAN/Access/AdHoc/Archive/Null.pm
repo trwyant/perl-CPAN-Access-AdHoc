@@ -15,7 +15,7 @@ use File::Spec ();
 use HTTP::Date ();
 use IO::File ();
 
-our $VERSION = '0.000_240';
+our $VERSION = '0.000_241';
 
 my %decode = (
     gzip	=> sub {
