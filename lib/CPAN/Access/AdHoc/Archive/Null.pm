@@ -93,7 +93,7 @@ sub new {
     }
 
     $self->mtime( $mtime );
-    $self->$_( delete $arg{$_} ) for qw{ path size };
+    $self->$_( delete $arg{$_} ) for qw{ path quiet size };
 
     return $self;
 }
@@ -170,7 +170,7 @@ sub get_item_size {
     my %handled = map { $_ => 1 } qw{ application/octet-stream };
 
     sub __handle_http_response {
-	my ( $class, $rslt ) = @_;
+	my ( $class, $rslt, %arg ) = @_;
 
 	my $content_type = $rslt->header( 'Content-Type' );
 
@@ -185,6 +185,7 @@ sub get_item_size {
 		scalar $rslt->header( 'Last-Modified' ) ),
 	    path	=> scalar $rslt->header( 'Content-Location' ),
 	    size	=> scalar $rslt->header( 'Content-Length' ),
+	    quiet	=> $arg{quiet},
 	);
     }
 

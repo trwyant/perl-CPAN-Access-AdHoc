@@ -37,7 +37,8 @@ my %opt = (
 
 GetOptions( \%opt,
     qw{
-	date_format|date-format=s debug!
+	date_format|date-format=s debug! quiet!
+	undef_if_checksum_error|undef-if-checksum-error!
 	undef_if_not_found|undef-if-not-found! verbose!
     },
     'help|?' => sub { pod2usage( { -verbose => 2 } ) },
@@ -71,7 +72,9 @@ EOD
 
 my $cad = CPAN::Access::AdHoc->new(
     __debug		=> $opt{debug},
+    quiet		=> $opt{quiet},
     undef_if_not_found	=> $opt{undef_if_not_found},
+    undef_if_checksum_error	=> $opt{undef_if_checksum_error},
 );
 my %dist;
 
@@ -634,6 +637,11 @@ sub verb_provides {
     return;
 }
 
+sub verb_pwd {
+    say cwd;
+    return;
+}
+
 sub verb_requires {
     my @argv = @_;
     my %opt;
@@ -651,9 +659,33 @@ sub verb_requires {
     return;
 }
 
+sub verb_release_status {
+    my ( $name, $target ) = @_;
+    defined $name
+	and '' ne $name
+	or $name = CURRENT_PACKAGE;
+    defined $target
+	and $target =~ s{ / \z }{}smx;
+    my $pkg = _resolve_unique_distribution(
+	$name, record => 1, warn => 1 )
+	or return;
+    my $archive = _get_archive( $pkg );
+    say $archive->release_status() // '<unknown>';
+    return;
+}
 
-sub verb_pwd {
-    say cwd;
+sub verb_version {
+    my ( $name, $target ) = @_;
+    defined $name
+	and '' ne $name
+	or $name = CURRENT_PACKAGE;
+    defined $target
+	and $target =~ s{ / \z }{}smx;
+    my $pkg = _resolve_unique_distribution(
+	$name, record => 1, warn => 1 )
+	or return;
+    my $archive = _get_archive( $pkg );
+    say $archive->version() // '<unknown>';
     return;
 }
 
@@ -797,7 +829,12 @@ sub _record_distribution {
     my $di = CPAN::DistnameInfo->new( $pkg );
     my $dn = $di->dist();
     my $dv = $di->distvname();
-    my $version = version->parse( $di->version() );
+    my $version = do {
+	local $@ = undef;
+	eval {
+	    version->parse( $di->version() );
+	};
+    };
     defined( my $pathname = $di->pathname() )
 	or return _flunk( "$pkg not found", %arg );
     $pathname =~ m{ \A /authors/id/ }smx
@@ -817,6 +854,7 @@ sub _record_distribution {
     defined $dv
 	and $dist{$dv} = $dist{$pkg};
     not defined $dn
+	or not defined $version
 	or $dist{$dn} and $dist{$dn}{version} > $version
 	or $dist{$dn} = $dist{$pkg};
     return $dist{$pkg};

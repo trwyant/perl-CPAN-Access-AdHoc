@@ -14,7 +14,8 @@ use version;
 
 our @EXPORT_OK = qw{
     __attr __cache __classify_version __expand_distribution_path
-    __guess_media_type __is_text __load __requires __whinge __wail __weep
+    __guess_media_type __is_text __load __parse_version __requires
+    __whinge __wail __weep
     ARRAY_REF CODE_REF HASH_REF REGEXP_REF SCALAR_REF
     RELEASE_STATUS_STABLE RELEASE_STATUS_TESTING RELEASE_STATUS_UNSTABLE
 };
@@ -59,7 +60,11 @@ sub __classify_version {	## no critic (RequireArgUnpacking)
 	    RELEASE_STATUS_TESTING,
 	    RELEASE_STATUS_UNSTABLE,
 	);
-    my ( $release, $major, $minor ) = version->parse( $_ )->tuple();
+    my $version = do {
+	local $@ = undef;
+	__parse_version( $_ );	# Just to see if it is valid
+    } or return RELEASE_STATUS_UNSTABLE;
+    my ( $release, $major, $minor ) = $version->tuple();
     my $release_status = ( ! $release && ! $major && $minor < 900 )
 	? RELEASE_STATUS_UNSTABLE : $minor
 	? RELEASE_STATUS_TESTING : RELEASE_STATUS_STABLE;
@@ -160,6 +165,14 @@ sub __load {
     return;
 }
 
+sub __parse_version {
+    my ( $version ) = @_;
+    my $v = eval {
+	version->parse( $version );
+    };
+    return $v;
+}
+
 sub __requires {
     my ( $meta, $filter ) = @_;
     defined $meta
@@ -205,6 +218,13 @@ our @CARP_NOT = qw{
 
 sub __whinge {
     my @args = @_;
+    if ( Scalar::Util::blessed( $args[0] ) ) {
+	my $obj = shift @args;
+	my $code;
+	$code = $obj->can( 'quiet' )
+	    and $code->( $obj )
+	    and return;
+    }
     require Carp;
     Carp::carp( @args );
     return;
@@ -271,8 +291,8 @@ based on the following convention:
 
 =item unreleased
 
-is returned if the version matches C<m/ \A 0+ [.] 0+ _ [0-8] /smx>;
-otherwise
+is returned if the version can not be parsed, or if it matches C<m/ \A
+0+ [.] 0+ _ [0-8] /smx>; otherwise
 
 =item development
 
@@ -331,6 +351,14 @@ F<pp_sys.c>, subroutine C<pp_fttest>.
 This subroutine takes as its arguments one or more module names, and
 loads them.
 
+=head3 __parse_version
+
+Added in version 0.000_241.
+
+This subroutine parses the version string given as its argument and
+returns the version object. If the parse fails C<undef> is returned, and
+the trapped exception remains in C<$@>.
+
 =head3 __requires
 
 This subroutine takes a L<CPAN::Meta|CPAN::Meta> object and an optional
@@ -349,6 +377,10 @@ names begin with C<'x_'>.
 
 This subroutine loads L<Carp|Carp>, and then passes its arguments to
 C<carp()>.
+
+As a serious piece of ad-hocery, if called as a method B<and> the
+invocant has method C<quiet()> B<and> that method returns a true value,
+this code does nothing.
 
 =head2 __wail
 

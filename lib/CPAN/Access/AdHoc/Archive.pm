@@ -86,11 +86,11 @@ sub get_item_mtime {
     )->plugins();
 
     sub __handle_http_response {
-	my ( undef, $resp ) = @_;	# Invocant is not used.
+	my ( undef, $resp, %arg ) = @_;	# Invocant is not used.
 
 	foreach my $archiver ( @archivers ) {
 	    my $archive;
-	    defined( $archive = $archiver->__handle_http_response( $resp ) )
+	    defined( $archive = $archiver->__handle_http_response( $resp, %arg ) )
 		and return $archive;
 	}
 
@@ -121,7 +121,7 @@ sub metadata {
 	    $meta = CPAN::Meta->$method(
 		$self->get_item_content( $file ) );
 	} or do {
-	    __whinge( "CPAN::Meta->$method() failed: $@" );
+	    $self->__whinge( "CPAN::Meta->$method() failed: $@" );
 	    next;
 	};
 	return $meta;
@@ -162,6 +162,24 @@ sub path {
 	return $self;
     } else {
 	return $attr->{path};
+    }
+}
+
+# Note that this can be called as a mutator, but the mutator
+# functionality is private to the invocant's class.
+sub quiet {
+    my ( $self, @value ) = @_;
+    my $attr = $self->__attr();
+
+    if ( @value ) {
+	my $caller = caller;
+	$caller->isa( __PACKAGE__ )
+	    or $caller eq 'CPAN::Access::AdHoc'
+	    or __wail( 'Attribute quiet is read-only' );
+	$attr->{quiet} = $value[0] ? 1 : 0;
+	return $self;
+    } else {
+	return $attr->{quiet};
     }
 }
 
@@ -225,7 +243,7 @@ sub __set_archive_mtime {
     my ( $self, $fn ) = @_;
     if ( defined( my $mtime = $self->mtime() ) ) {
 	utime $mtime, $mtime, $fn
-	    or __whinge( "Failed to set modification time on $fn: $!" );
+	    or $self->__whinge( "Failed to set modification time on $fn: $!" );
     }
     return;
 }
@@ -412,6 +430,10 @@ argument, provided the C<content> argument is not a reference.
 The intent is that the various components of this distribution should
 conspire to make this the path to the file relative to the CPAN URL.
 
+=item quiet
+
+If true, this optional Boolean argument suppresses warnings.
+
 =back
 
 If you do not specify at least C<content>, you get an empty object,
@@ -559,6 +581,12 @@ method makes no further effort to establish what the metadata are.
 This method returns the names of all modules provided by this
 distribution. It comes from the corresponding metadata item if that
 exists; otherwise we try to generate it ourselves.
+
+=head3 quiet
+
+This method returns the value of the C<quiet> argument to L<new()|/new>.
+
+Added in version 0.000_241.
 
 =head3 release_status
 

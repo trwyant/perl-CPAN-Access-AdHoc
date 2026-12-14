@@ -62,7 +62,7 @@ our $VERSION = '0.000_240';
 
 	}
 
-	$self->$_( delete $arg{$_} ) for qw{ mtime path size };
+	$self->$_( delete $arg{$_} ) for qw{ mtime path quiet size };
 
 	return $self;
     }
@@ -129,7 +129,7 @@ sub get_item_size {
     my %handled = map { $_ => 1 } qw{ application/x-tar };
 
     sub __handle_http_response {
-	my ( $class, $rslt ) = @_;
+	my ( $class, $rslt, %arg ) = @_;
 
 	$handled{ $rslt->header( 'Content-Type' ) }
 	    or return;
@@ -141,6 +141,7 @@ sub get_item_size {
 		scalar $rslt->header( 'Last-Modified' ) ),
 	    path	=> scalar $rslt->header( 'Content-Location' ),
 	    size	=> scalar $rslt->header( 'Content-Length' ),
+	    quiet	=> $arg{quiet},
 	);
     }
 

@@ -9,7 +9,7 @@ use Config::Tiny ();
 use CPAN::Access::AdHoc::Archive;
 use CPAN::Access::AdHoc::Util qw{
     :carp __attr __cache __classify_version __expand_distribution_path
-    __guess_media_type __requires
+    __guess_media_type __parse_version __requires
     ARRAY_REF CODE_REF HASH_REF
 };
 use CPAN::DistnameInfo;
@@ -36,7 +36,7 @@ our $VERSION = '0.000_240';
 my @attributes = qw{
     config __debug http_error_handler
     default_cpan_source cpan clean_checksums
-    undef_if_not_found
+    quiet undef_if_checksum_error undef_if_not_found
 };
 
 sub new {
@@ -77,6 +77,7 @@ sub corpus {
 	}
     }
 
+    $DB::single = 1;
     my $corpus = $self->fetch_distribution_checksums( $cpan_id, %arg )
 	    or return;
 
@@ -101,29 +102,19 @@ sub corpus {
 		$arch ? $arch->mtime() : undef;
 	    };
 	local $@ = undef;
-	eval {
-	    my $v = version->parse( $version );
-	    push @{ $found{$dist} }, {
-		info	=> $info,
-		mtime	=> $mtime,
-		path	=> $pathname,
-		version	=> $v,
-	    };
-	    1;
-	} or do {
-	    __whinge( "$filename version '$version': $@" );
+	my $v = __parse_version( $version ) // do {
+	    $self->__whinge( "$filename version '$version': $@" );
 	    ( my $v2 = $version ) =~ s/ [^0-9._]+ //smxg;
 	    $v2 =~ m/ _ /smx
 		and not $v2 =~ m/ [.] /smx
 		and $v2 =~ s/ _ /./smx;
-	    eval {	## no critic (RequireCheckingReturnValueOfEval)
-		push @{ $found{$dist} }, {
-		    info	=> $info,
-		    mtime	=> $mtime,
-		    path	=> $pathname,
-		    version	=> version->parse( $v2 ),
-		};
-	    };
+	    __parse_version( $v2 );
+	};
+	push @{ $found{$dist} }, {
+	    info	=> $info,
+	    mtime	=> $mtime,
+	    path	=> $pathname,
+	    version	=> $v,
 	};
     }
 
@@ -136,7 +127,8 @@ sub corpus {
 	$arg{latest}
 	    and @distro = ( $distro[-1] );
 	foreach my $info ( @distro ) {
-	    my $arch = $self->fetch_distribution_archive( $info->{path}, %arg );
+	    my $arch = $self->fetch_distribution_archive( $info->{path}, %arg )
+		or next;
 	    $arg{ $arch->release_status() }
 		or next;
 	    defined $arg{before}
@@ -258,10 +250,14 @@ sub fetch {
 
     __guess_media_type( $rslt, $path );
 
-    $self->_checksum( $rslt );
+    $DB::single = 1 if index( $path, 'CONTRA' ) >= 0;
+    $self->_checksum( $rslt, %arg )
+	or return;
 
     my $archive =
-	CPAN::Access::AdHoc::Archive->__handle_http_response( $rslt )
+	CPAN::Access::AdHoc::Archive->__handle_http_response( $rslt,
+	    quiet	=> $self->quiet(),
+	)
 	or __wail( sprintf q{Unsupported Content-Type '%s'},
 	$rslt->header( 'Content-Type' ) );
 
@@ -665,7 +661,8 @@ sub __attr__cpan__validate {
     return $url;
 }
 
-# Check the file's checksum if appropriate.
+# Check the file's checksum if appropriate. Return true if the check
+# succeeds, false if not.
 #
 # The argument is the HTTP::Response object that contains the data to
 # check. This object is expected to have its Content-Location set to the
@@ -675,22 +672,24 @@ sub __attr__cpan__validate {
 # named CHECKSUM.
 
 sub _checksum {
-    my ( $self, $rslt ) = @_;
+    my ( $self, $rslt, %arg ) = @_;
     defined( my $path = $rslt->header( 'Content-Location' ) )
-	or return;
+	or return 1;
     $path =~ m{ \A authors/id/ ( [^/] ) / ( \1 [^/] ) / \2 }smx
-	or return;
+	or return 1;
     $path =~ m{ /CHECKSUMS \z }smx
-	and return;
+	and return 1;
     my $cks_path = $path;
     $cks_path =~ s{ \A authors/id/ }{}smx
-	or return;
+	or return 1;
     my $cksum = $self->fetch_distribution_checksums( $cks_path )
-	or return;
+	or return 1;
     $cksum->{sha256}
-	or return;
+	or return 1;
     my $got = Digest::SHA::sha256_hex( $rslt->content() );
     $got eq $cksum->{sha256}
+	and return 1;
+    ( $arg{undef_if_checksum_error} // $self->undef_if_checksum_error() )
 	or __wail( "Checksum failure on $path" );
     return;
 }
@@ -1038,6 +1037,17 @@ uninteresting errors with
 
 This assumes that you have not modified C<@_>.
 
+=head3 quiet
+
+Added in version 0.000_241.
+
+When called with no arguments, this method acts as an accessor, and
+returns the current value of the C<quiet> attribute.
+
+If called with an argument, this method acts as a mutator, and sets the
+C<quiet> to C<1> if the argument is true, or C<0> if it is
+false.
+
 =head3 undef_if_not_found
 
 When called with no arguments, this method acts as an accessor, and
@@ -1214,6 +1224,14 @@ If this argument is defined, it is interpreted as a Perl time (i.e.
 number of seconds since the epoch), and only distributions made on or
 after this time are returned.
 
+=item undef_if_checksum_failure
+
+If this argument is defined, it is interpreted as a Boolean which, if
+true, causes C<undef> to be returned rather than an exception if a fetch
+operation encounters a checksum error.
+
+The default is false.
+
 =item undef_if_not_found
 
 If this argument is defined, it is interpreted as a Boolean which, if
@@ -1282,6 +1300,10 @@ The following named arguments are supported:
 This is a reference to a piece of code to handle any HTTP errors to
 handle. If not specified, method
 L<http_error_handler()|/http_error_handler> is called.
+
+=item undef_if_checksum_error
+
+If defined, this value overrides the C<undef_if_checksum_error> attribute.
 
 =item undef_if_not_found
 
